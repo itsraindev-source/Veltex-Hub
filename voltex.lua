@@ -25,12 +25,13 @@ local CFG = {
     TargetPart    = "HitboxHead", -- HitboxHead | HitboxBody | Head | UpperTorso | HumanoidRootPart | Random
     TeamCheck     = true,
     VisibleCheck  = false,  -- true = skip targets behind walls
-    Smoothness    = 0.3,    -- lerp factor per frame (lower = smoother/slower)
-    Prediction    = 0.1,    -- seconds of target velocity lead
-    TurnSpeed     = 25,     -- max degrees the view may rotate per frame
-    Humanization  = 0.35,   -- random spread as fraction of target part size (0 = off)
+    Smoothness    = 0.6,    -- lerp factor per frame (lower = smoother/slower)
+    Prediction    = 0.1,    -- seconds of target velocity lead (try negative if server lags)
+    LatencyComp   = 0,      -- 0..1: aim behind target by ping*vel (server hit reg lag)
+    TurnSpeed     = 60,     -- max degrees the view may rotate per frame
+    Humanization  = 0.1,    -- random spread as fraction of target part size (0 = off)
     AimOffset     = Vector3.new(0, 0, 0), -- manual aim offset (Y+ = higher)
-    Deadzone      = 4,      -- px: stop adjusting once aim point is this close to center
+    Deadzone      = 3,      -- px: stop adjusting once aim point is this close to center
     SnapAim       = false,  -- true = no smoothing/turn cap (diagnostic: isolates miss cause)
     DebugParts    = true,   -- print enemy character part list once per target
     AimButton     = Enum.UserInputType.MouseButton2, -- hold to aim (right click / ADS)
@@ -218,8 +219,21 @@ local function aimStep()
     local pos = part.Position
     -- lead the target using the aim part's own velocity (more accurate
     -- than root velocity for limbs/extremities)
-    if CFG.Prediction > 0 and part:IsA("BasePart") then
-        pos = pos + part.AssemblyLinearVelocity * CFG.Prediction
+    if part:IsA("BasePart") then
+        local vel = part.AssemblyLinearVelocity
+        if CFG.Prediction > 0 then
+            pos = pos + vel * CFG.Prediction
+        end
+        -- server-side hit reg sees targets ~ping/2 in the past; aim
+        -- slightly behind their velocity to compensate (ghost hits)
+        if CFG.LatencyComp > 0 then
+            local ok, ping = pcall(function()
+                return LocalPlayer:GetNetworkPing()
+            end)
+            if ok and ping then
+                pos = pos - vel * (ping * 0.5 * CFG.LatencyComp)
+            end
+        end
     end
     pos = pos + CFG.AimOffset
     -- humanization: small random point inside the target part's bounds
