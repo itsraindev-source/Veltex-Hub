@@ -200,8 +200,20 @@ end
 local trigParams = RaycastParams.new()
 trigParams.FilterType = Enum.RaycastFilterType.Exclude
 
+local dbgLast = 0
 RunService.Heartbeat:Connect(function()
     if not (CFG.Enabled and CFG.Triggerbot and camera) then return end
+    -- DEBUG: report FOV + ray hit once per second
+    local now = os.clock()
+    if now - dbgLast > 1 then
+        dbgLast = now
+        trigParams.FilterDescendantsInstances = { charOf(LocalPlayer) }
+        local h = Workspace:Raycast(camera.CFrame.Position,
+            camera.CFrame.LookVector * 500, trigParams)
+        print(("[Voltex] trig debug: FOV=%.1f hit=%s"):format(
+            camera.FieldOfView,
+            h and h.Instance and (h.Instance.Name .. " <" .. h.Instance.ClassName .. ">") or "nil"))
+    end
     -- only fire while scoped/ADS: Rivals zooms camera FOV when aiming down sights
     if camera.FieldOfView > CFG.ScopeFOV then return end
     if os.clock() - lastTrigger < CFG.TriggerDelay then return end
@@ -214,6 +226,7 @@ RunService.Heartbeat:Connect(function()
             local c = charOf(plr)
             if c and hit.Instance:IsDescendantOf(c) then
                 lastTrigger = os.clock()
+                print("[Voltex] trigger fired")
                 triggerFire()
                 return
             end
