@@ -44,29 +44,11 @@ local function isAlive(p)
     return h ~= nil and h.Health > 0
 end
 
--- Rivals doesn't always use Roblox Teams; it also tags players/characters
--- with team attributes. Check all the common markers.
-local function teamToken(p)
-    if p.Team then return "T:" .. tostring(p.Team) end
-    for _, attr in ipairs({ "Team", "team", "Side", "Faction", "Group" }) do
-        local v = p:GetAttribute(attr)
-        if v ~= nil then return attr .. ":" .. tostring(v) end
-        local c = charOf(p)
-        if c then
-            v = c:GetAttribute(attr)
-            if v ~= nil then return attr .. ":" .. tostring(v) end
-        end
-    end
-    return nil
-end
-
 local function isTeammate(p)
     if p == LocalPlayer then return true end
-    if not CFG.TeamCheck then return false end
-    local mine = teamToken(LocalPlayer)
-    local theirs = teamToken(p)
-    -- only treat as teammate if BOTH have a token and they match
-    return mine ~= nil and theirs ~= nil and mine == theirs
+    if CFG.TeamCheck and p.Team and LocalPlayer.Team
+        and p.Team == LocalPlayer.Team then return true end
+    return false
 end
 
 local function getPart(char)
@@ -278,5 +260,4 @@ pcall(function()
     end)
 end)
 
-print(("[Voltex] aimbot loaded (team token: %s)"):format(
-    tostring(teamToken(LocalPlayer))))
+print("[Voltex] aimbot loaded")
