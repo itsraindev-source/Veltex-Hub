@@ -30,6 +30,7 @@ local CFG = {
     TouchAim      = true,   -- mobile: aim while 2+ fingers touch the screen
     Triggerbot    = true,   -- fire when crosshair ray hits an enemy
     TriggerDelay  = 0.08,   -- min seconds between trigger shots
+    ScopeFOV      = 55,     -- trigger only fires while camera FOV is below this (scoped/ADS)
 }
 
 --==================== TARGETING ====================--
@@ -201,6 +202,8 @@ trigParams.FilterType = Enum.RaycastFilterType.Exclude
 
 RunService.Heartbeat:Connect(function()
     if not (CFG.Enabled and CFG.Triggerbot and camera) then return end
+    -- only fire while scoped/ADS: Rivals zooms camera FOV when aiming down sights
+    if camera.FieldOfView > CFG.ScopeFOV then return end
     if os.clock() - lastTrigger < CFG.TriggerDelay then return end
     trigParams.FilterDescendantsInstances = { charOf(LocalPlayer) }
     local hit = Workspace:Raycast(camera.CFrame.Position,
