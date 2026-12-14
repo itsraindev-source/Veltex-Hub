@@ -19,7 +19,7 @@ local LocalPlayer       = Players.LocalPlayer
 local CFG = {
     Enabled       = true,   -- master switch (also has on-screen button)
     FOV           = 120,    -- pixels around screen center to acquire targets
-    UseFOV        = true,   -- false = acquire nearest enemy anywhere on screen
+    ShowFOVRing   = true,   -- draw the FOV circle on screen
     StickyFOV     = 1.6,    -- multiplier: locked target kept until it leaves FOV*this
     MaxDistance   = 800,    -- studs
     TargetPart    = "HitboxHead", -- HitboxHead | HitboxBody | Head | UpperTorso | HumanoidRootPart | Random
@@ -104,8 +104,7 @@ local function pickTarget()
                         local screenDist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
                         -- score: screen distance dominates, distance breaks ties
                         local score = screenDist + dist * 0.05
-                        if (not CFG.UseFOV or screenDist <= CFG.FOV)
-                            and score < bestScore then
+                        if screenDist <= CFG.FOV and score < bestScore then
                             bestScore = score
                             best = { player = plr, part = part }
                         end
@@ -143,7 +142,7 @@ local function targetStillValid(t)
     local myRoot = charOf(LocalPlayer)
         and charOf(LocalPlayer):FindFirstChild("HumanoidRootPart")
     local dist = myRoot and (t.part.Position - myRoot.Position).Magnitude or math.huge
-    if CFG.UseFOV and screenDist > CFG.FOV * CFG.StickyFOV then return false end
+    if screenDist > CFG.FOV * CFG.StickyFOV then return false end
     return dist <= CFG.MaxDistance
 end
 
@@ -244,9 +243,9 @@ pcall(function()
     mkBtn("AIMBOT", 12,
         function() return CFG.Enabled end,
         function(v) CFG.Enabled = v end)
-    mkBtn("FOV", 130,
-        function() return CFG.UseFOV end,
-        function(v) CFG.UseFOV = v end)
+    mkBtn("FOV RING", 130,
+        function() return CFG.ShowFOVRing end,
+        function(v) CFG.ShowFOVRing = v end)
 end)
 
 -- FOV ring (optional)
@@ -257,7 +256,7 @@ pcall(function()
     ring.Color = Color3.fromRGB(0, 255, 200)
     ring.Transparency = 0.6
     RunService.RenderStepped:Connect(function()
-        ring.Visible = CFG.Enabled and CFG.UseFOV and camera ~= nil
+        ring.Visible = CFG.Enabled and CFG.ShowFOVRing and camera ~= nil
         if ring.Visible then
             local c = camera.ViewportSize / 2
             ring.Position = Vector2.new(c.X, c.Y)
