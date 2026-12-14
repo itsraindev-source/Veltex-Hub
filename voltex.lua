@@ -26,6 +26,9 @@ local CFG = {
     VisibleCheck  = false,  -- true = skip targets behind walls
     Smoothness    = 0.15,   -- lerp factor per frame (lower = smoother/slower)
     Prediction    = 0.05,   -- seconds of target velocity lead
+    TurnSpeed     = 10,     -- max degrees the view may rotate per frame
+    Humanization  = 0.35,   -- random spread as fraction of target part size (0 = off)
+    AimOffset     = Vector3.new(0, 0, 0), -- manual aim offset (Y+ = higher)
     AimButton     = Enum.UserInputType.MouseButton2, -- hold to aim (right click / ADS)
     TouchAim      = true,   -- mobile: aim while 2+ fingers touch the screen
 }
@@ -63,6 +66,17 @@ local function getPart(char)
         or char:FindFirstChild("HumanoidRootPart")
 end
 
+local visParams = RaycastParams.new()
+visParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function hasLineOfSight(part, char)
+    visParams.FilterDescendantsInstances = { charOf(LocalPlayer) }
+    local origin = camera.CFrame.Position
+    local hit = Workspace:Raycast(origin, part.Position - origin, visParams)
+    return hit == nil or hit.Instance == part
+        or hit.Instance:IsDescendantOf(char)
+end
+
 local function pickTarget()
     if not camera then return nil end
     local myChar = charOf(LocalPlayer)
@@ -77,12 +91,18 @@ local function pickTarget()
             local char = charOf(plr)
             local part = getPart(char)
             if part then
-                if (part.Position - myRoot.Position).Magnitude <= CFG.MaxDistance then
+                local dist = (part.Position - myRoot.Position).Magnitude
+                if dist <= CFG.MaxDistance then
+                    if CFG.VisibleCheck and not hasLineOfSight(part, char) then
+                        continue
+                    end
                     local sp, onScreen = camera:WorldToViewportPoint(part.Position)
                     if onScreen and sp.Z > 0 then
                         local screenDist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-                        if screenDist <= CFG.FOV and screenDist < bestScore then
-                            bestScore = screenDist
+                        -- score: screen distance dominates, distance breaks ties
+                        local score = screenDist + dist * 0.05
+                        if screenDist <= CFG.FOV and score < bestScore then
+                            bestScore = score
                             best = { player = plr, part = part }
                         end
                     end
@@ -149,13 +169,35 @@ local function aimStep()
     if not t then return end
 
     local pos = t.part.Position
-    local root = charOf(t.player)
-        and charOf(t.player):FindFirstChild("HumanoidRootPart")
-    if root and CFG.Prediction > 0 then
-        pos = pos + root.AssemblyLinearVelocity * CFG.Prediction
+    -- lead the target using the aim part's own velocity (more accurate
+    -- than root velocity for limbs/extremities)
+    if CFG.Prediction > 0 and t.part:IsA("BasePart") then
+        pos = pos + t.part.AssemblyLinearVelocity * CFG.Prediction
+    end
+    pos = pos + CFG.AimOffset
+    -- humanization: small random point inside the target part's bounds
+    if CFG.Humanization > 0 then
+        local sz = t.part:IsA("BasePart") and t.part.Size or Vector3.new(1, 1, 1)
+        pos = pos + Vector3.new(
+            (math.random() - 0.5) * sz.X,
+            (math.random() - 0.5) * sz.Y,
+            (math.random() - 0.5) * sz.Z) * CFG.Humanization
     end
 
-    local aimCF = CFrame.new(camera.CFrame.Position, pos)
+    -- turn-speed cap: limit how far the view direction may rotate per
+    -- frame so target switches don't look like instant snaps
+    local curPos = camera.CFrame.Position
+    local curDir = camera.CFrame.LookVector
+    local aimDir = (pos - curPos).Unit
+    local dot = math.clamp(curDir:Dot(aimDir), -1, 1)
+    local angle = math.acos(dot)
+    local maxAngle = math.rad(CFG.TurnSpeed)
+    if angle > maxAngle and angle > 1e-4 then
+        -- rotate curDir toward aimDir by at most maxAngle (slerp approx)
+        local k = maxAngle / angle
+        aimDir = (curDir + (aimDir - curDir) * k).Unit
+    end
+    local aimCF = CFrame.lookAt(curPos, curPos + aimDir)
     camera.CFrame = camera.CFrame:Lerp(aimCF, math.clamp(CFG.Smoothness, 0, 1))
 end
 
