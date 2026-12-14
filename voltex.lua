@@ -18,7 +18,8 @@ local LocalPlayer       = Players.LocalPlayer
 --==================== CONFIG ====================--
 local CFG = {
     Enabled       = true,   -- master switch (also has on-screen button)
-    FOV           = 220,    -- pixels around screen center to acquire targets
+    FOV           = 120,    -- pixels around screen center to acquire targets
+    StickyFOV     = 1.6,    -- multiplier: locked target kept until it leaves FOV*this
     MaxDistance   = 800,    -- studs
     TargetPart    = "Head", -- Head | HitboxHead | UpperTorso | HitboxBody | HumanoidRootPart | Random
     TeamCheck     = true,
@@ -99,18 +100,52 @@ local activeTouches = 0
 UserInputService.TouchStarted:Connect(function() activeTouches += 1 end)
 UserInputService.TouchEnded:Connect(function() activeTouches = math.max(0, activeTouches - 1) end)
 
+-- Sticky target: once acquired, keep it until it dies, leaves the sticky
+-- FOV, or goes out of range — prevents per-frame target flickering.
+local lockedTarget = nil -- { player, part }
+
+local function targetStillValid(t)
+    if not t or not t.player or not t.part then return false end
+    if not isAlive(t.player) then return false end
+    local char = charOf(t.player)
+    if not char or not t.part.Parent or not t.part:IsDescendantOf(char) then
+        return false
+    end
+    if not camera then return false end
+    local sp, onScreen = camera:WorldToViewportPoint(t.part.Position)
+    if not onScreen or sp.Z <= 0 then return false end
+    local center = camera.ViewportSize / 2
+    local screenDist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+    local myRoot = charOf(LocalPlayer)
+        and charOf(LocalPlayer):FindFirstChild("HumanoidRootPart")
+    local dist = myRoot and (t.part.Position - myRoot.Position).Magnitude or math.huge
+    return screenDist <= CFG.FOV * CFG.StickyFOV and dist <= CFG.MaxDistance
+end
+
+local function currentTarget()
+    if targetStillValid(lockedTarget) then return lockedTarget end
+    lockedTarget = pickTarget()
+    return lockedTarget
+end
+
 -- Runs at Camera+1 render priority so our CFrame write lands AFTER the
 -- game's camera script — otherwise the game overwrites us every frame
 -- and the aimbot appears to do nothing.
 local function aimStep()
-    if not (CFG.Enabled and camera) then return end
+    if not (CFG.Enabled and camera) then
+        lockedTarget = nil
+        return
+    end
     local aiming = UserInputService:IsMouseButtonPressed(CFG.AimButton)
     if not aiming and CFG.TouchAim and activeTouches >= 2 then
         aiming = true
     end
-    if not aiming then return end
+    if not aiming then
+        lockedTarget = nil -- release aim key = drop lock, re-acquire fresh
+        return
+    end
 
-    local t = pickTarget()
+    local t = currentTarget()
     if not t then return end
 
     local pos = t.part.Position
