@@ -124,11 +124,11 @@ local function aimStep()
     camera.CFrame = camera.CFrame:Lerp(aimCF, math.clamp(CFG.Smoothness, 0, 1))
 end
 
-pcall(function()
+local bound = pcall(function()
     RunService:BindToRenderStep("VoltexAimbot",
         Enum.RenderPriority.Camera.Value + 1, aimStep)
 end)
-if not RunService:GetBoundFunction("VoltexAimbot") then
+if not bound then
     -- fallback for executors without BindToRenderStep
     RunService.RenderStepped:Connect(aimStep)
 end
