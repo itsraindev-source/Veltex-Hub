@@ -28,8 +28,6 @@ local CFG = {
     Prediction    = 0.05,   -- seconds of target velocity lead
     AimButton     = Enum.UserInputType.MouseButton2, -- hold to aim (right click / ADS)
     TouchAim      = true,   -- mobile: aim while 2+ fingers touch the screen
-    Triggerbot    = true,   -- fire when crosshair ray hits an enemy
-    TriggerDelay  = 0.08,   -- min seconds between trigger shots
 }
 
 --==================== TARGETING ====================--
@@ -170,86 +168,6 @@ if not bound then
     RunService.RenderStepped:Connect(aimStep)
 end
 
---==================== TRIGGERBOT ====================--
--- Casts a ray straight out of the camera; when it lands inside an enemy
--- character, taps fire. Debounced to stay under typical fire-rate caps.
-local VIM = game:GetService("VirtualInputManager")
-local isTouch = UserInputService.TouchEnabled
-    and not UserInputService.KeyboardEnabled
-local lastTrigger = 0
-
-local function triggerFire()
-    pcall(function()
-        if isTouch then
-            local vp = camera.ViewportSize
-            local x, y = vp.X / 2, vp.Y / 2
-            VIM:SendTouchEvent(x, y, 0, true, game, 1)
-            task.delay(0.04, function()
-                VIM:SendTouchEvent(x, y, 0, false, game, 1)
-            end)
-        else
-            VIM:SendMouseButtonEvent(0, 0, 0, true, game, 1)
-            task.delay(0.04, function()
-                VIM:SendMouseButtonEvent(0, 0, 0, false, game, 1)
-            end)
-        end
-    end)
-end
-
-local trigParams = RaycastParams.new()
-trigParams.FilterType = Enum.RaycastFilterType.Exclude
-
-local dbgLast = 0
-RunService.Heartbeat:Connect(function()
-    if not (CFG.Enabled and CFG.Triggerbot and camera) then return end
-    -- DEBUG: report FOV + ray hit once per second
-    local now = os.clock()
-    if now - dbgLast > 1 then
-        dbgLast = now
-        trigParams.FilterDescendantsInstances = { charOf(LocalPlayer) }
-        local h = Workspace:Raycast(camera.CFrame.Position,
-            camera.CFrame.LookVector * 500, trigParams)
-        print(("[Voltex] trig debug: FOV=%.1f hit=%s"):format(
-            camera.FieldOfView,
-            h and h.Instance and h.Instance:GetFullName() or "nil"))
-    end
-    -- Only fire while aiming (same input as aimbot: RMB held / ADS, or
-    -- 2-finger touch on mobile). Camera FOV varies per weapon/scope so
-    -- it can't be used as a reliable scope check.
-    local aiming = UserInputService:IsMouseButtonPressed(CFG.AimButton)
-        or (CFG.TouchAim and activeTouches >= 2)
-    if not aiming then return end
-    if os.clock() - lastTrigger < CFG.TriggerDelay then return end
-    trigParams.FilterDescendantsInstances = { charOf(LocalPlayer) }
-    local hit = Workspace:Raycast(camera.CFrame.Position,
-        camera.CFrame.LookVector * 500, trigParams)
-    if not (hit and hit.Instance) then return end
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and not isTeammate(plr) and isAlive(plr) then
-            local c = charOf(plr)
-            if not c then continue end
-            -- direct hit on a character descendant (Head, arms, etc.)
-            if hit.Instance:IsDescendantOf(c) then
-                lastTrigger = os.clock()
-                print("[Voltex] trigger fired")
-                triggerFire()
-                return
-            end
-            -- Rivals hitboxes may live outside the character model; fall
-            -- back to a proximity check against the enemy's parts
-            for _, d in ipairs(c:GetDescendants()) do
-                if d:IsA("BasePart")
-                    and (d.Position - hit.Position).Magnitude <= 6 then
-                    lastTrigger = os.clock()
-                    print("[Voltex] trigger fired (proximity)")
-                    triggerFire()
-                    return
-                end
-            end
-        end
-    end
-end)
-
 --==================== MOBILE UI ====================--
 pcall(function()
     local gui = Instance.new("ScreenGui")
@@ -279,9 +197,6 @@ pcall(function()
     mkBtn("AIMBOT", 12,
         function() return CFG.Enabled end,
         function(v) CFG.Enabled = v end)
-    mkBtn("TRIGGER", 130,
-        function() return CFG.Triggerbot end,
-        function(v) CFG.Triggerbot = v end)
 end)
 
 -- FOV ring (optional)
