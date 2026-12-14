@@ -28,6 +28,8 @@ local CFG = {
     Prediction    = 0.05,   -- seconds of target velocity lead
     AimButton     = Enum.UserInputType.MouseButton2, -- hold to aim (right click / ADS)
     TouchAim      = true,   -- mobile: aim while 2+ fingers touch the screen
+    Triggerbot    = true,   -- fire when crosshair ray hits an enemy
+    TriggerDelay  = 0.08,   -- min seconds between trigger shots
 }
 
 --==================== TARGETING ====================--
@@ -168,6 +170,54 @@ if not bound then
     RunService.RenderStepped:Connect(aimStep)
 end
 
+--==================== TRIGGERBOT ====================--
+-- Casts a ray straight out of the camera; when it lands inside an enemy
+-- character, taps fire. Debounced to stay under typical fire-rate caps.
+local VIM = game:GetService("VirtualInputManager")
+local isTouch = UserInputService.TouchEnabled
+    and not UserInputService.KeyboardEnabled
+local lastTrigger = 0
+
+local function triggerFire()
+    pcall(function()
+        if isTouch then
+            local vp = camera.ViewportSize
+            local x, y = vp.X / 2, vp.Y / 2
+            VIM:SendTouchEvent(x, y, 0, true, game, 1)
+            task.delay(0.04, function()
+                VIM:SendTouchEvent(x, y, 0, false, game, 1)
+            end)
+        else
+            VIM:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+            task.delay(0.04, function()
+                VIM:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+            end)
+        end
+    end)
+end
+
+local trigParams = RaycastParams.new()
+trigParams.FilterType = Enum.RaycastFilterType.Exclude
+
+RunService.Heartbeat:Connect(function()
+    if not (CFG.Enabled and CFG.Triggerbot and camera) then return end
+    if os.clock() - lastTrigger < CFG.TriggerDelay then return end
+    trigParams.FilterDescendantsInstances = { charOf(LocalPlayer) }
+    local hit = Workspace:Raycast(camera.CFrame.Position,
+        camera.CFrame.LookVector * 500, trigParams)
+    if not (hit and hit.Instance) then return end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and not isTeammate(plr) and isAlive(plr) then
+            local c = charOf(plr)
+            if c and hit.Instance:IsDescendantOf(c) then
+                lastTrigger = os.clock()
+                triggerFire()
+                return
+            end
+        end
+    end
+end)
+
 --==================== MOBILE UI ====================--
 pcall(function()
     local gui = Instance.new("ScreenGui")
@@ -175,20 +225,31 @@ pcall(function()
     gui.ResetOnSpawn = false
     gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
 
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(0, 110, 0, 36)
-    b.Position = UDim2.new(0, 12, 0.5, -18)
-    b.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
-    b.BackgroundTransparency = 0.3
-    b.TextColor3 = Color3.fromRGB(0, 255, 200)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 13
-    b.Text = "AIMBOT [ON]"
-    b.Parent = gui
-    b.MouseButton1Click:Connect(function()
-        CFG.Enabled = not CFG.Enabled
-        b.Text = CFG.Enabled and "AIMBOT [ON]" or "AIMBOT [OFF]"
-    end)
+    local function mkBtn(text, x, get, set)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(0, 110, 0, 36)
+        b.Position = UDim2.new(0, x, 0.5, -18)
+        b.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
+        b.BackgroundTransparency = 0.3
+        b.TextColor3 = Color3.fromRGB(0, 255, 200)
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 13
+        b.Text = text
+        b.Parent = gui
+        b.MouseButton1Click:Connect(function()
+            set(not get())
+            b.Text = text .. (get() and " [ON]" or " [OFF]")
+        end)
+        b.Text = text .. (get() and " [ON]" or " [OFF]")
+        return b
+    end
+
+    mkBtn("AIMBOT", 12,
+        function() return CFG.Enabled end,
+        function(v) CFG.Enabled = v end)
+    mkBtn("TRIGGER", 130,
+        function() return CFG.Triggerbot end,
+        function(v) CFG.Triggerbot = v end)
 end)
 
 -- FOV ring (optional)
