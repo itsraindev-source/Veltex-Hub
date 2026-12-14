@@ -21,12 +21,12 @@ local CFG = {
     FOV           = 120,    -- pixels around screen center to acquire targets
     StickyFOV     = 1.6,    -- multiplier: locked target kept until it leaves FOV*this
     MaxDistance   = 800,    -- studs
-    TargetPart    = "Head", -- Head | HitboxHead | UpperTorso | HitboxBody | HumanoidRootPart | Random
+    TargetPart    = "HitboxHead", -- HitboxHead | HitboxBody | Head | UpperTorso | HumanoidRootPart | Random
     TeamCheck     = true,
     VisibleCheck  = false,  -- true = skip targets behind walls
-    Smoothness    = 0.15,   -- lerp factor per frame (lower = smoother/slower)
-    Prediction    = 0.05,   -- seconds of target velocity lead
-    TurnSpeed     = 10,     -- max degrees the view may rotate per frame
+    Smoothness    = 0.3,    -- lerp factor per frame (lower = smoother/slower)
+    Prediction    = 0.1,    -- seconds of target velocity lead
+    TurnSpeed     = 25,     -- max degrees the view may rotate per frame
     Humanization  = 0.35,   -- random spread as fraction of target part size (0 = off)
     AimOffset     = Vector3.new(0, 0, 0), -- manual aim offset (Y+ = higher)
     AimButton     = Enum.UserInputType.MouseButton2, -- hold to aim (right click / ADS)
@@ -54,7 +54,7 @@ end
 local function getPart(char)
     if not char then return nil end
     if CFG.TargetPart == "Random" then
-        local names = { "Head", "HitboxHead", "UpperTorso", "HitboxBody" }
+        local names = { "HitboxHead", "HitboxBody", "Head", "UpperTorso" }
         for _ = 1, 3 do
             local p = char:FindFirstChild(names[math.random(#names)])
             if p then return p end
@@ -62,6 +62,8 @@ local function getPart(char)
         return char:FindFirstChild("HumanoidRootPart")
     end
     return char:FindFirstChild(CFG.TargetPart)
+        or char:FindFirstChild("HitboxHead")
+        or char:FindFirstChild("HitboxBody")
         or char:FindFirstChild("Head")
         or char:FindFirstChild("HumanoidRootPart")
 end
