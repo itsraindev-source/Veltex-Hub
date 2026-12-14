@@ -30,6 +30,7 @@ local CFG = {
     TurnSpeed     = 25,     -- max degrees the view may rotate per frame
     Humanization  = 0.35,   -- random spread as fraction of target part size (0 = off)
     AimOffset     = Vector3.new(0, 0, 0), -- manual aim offset (Y+ = higher)
+    Deadzone      = 4,      -- px: stop adjusting once aim point is this close to center
     AimButton     = Enum.UserInputType.MouseButton2, -- hold to aim (right click / ADS)
     TouchAim      = true,   -- mobile: aim while 2+ fingers touch the screen
 }
@@ -52,21 +53,31 @@ local function isTeammate(p)
     return false
 end
 
-local function getPart(char)
-    if not char then return nil end
-    if CFG.TargetPart == "Random" then
-        local names = { "HitboxHead", "HitboxBody", "Head", "UpperTorso" }
-        for _ = 1, 3 do
-            local p = char:FindFirstChild(names[math.random(#names)])
-            if p then return p end
-        end
-        return char:FindFirstChild("HumanoidRootPart")
+local AIM_PART_ORDER = { "HitboxHead", "HitboxBody", "Head", "UpperTorso",
+    "LeftUpperArm", "RightUpperArm", "HumanoidRootPart" }
+
+-- Returns all candidate aim parts, best first. If the primary part is
+-- missing the rest still give us fallback options.
+local function getParts(char)
+    if not char then return {} end
+    local out = {}
+    local seen = {}
+    local function add(name)
+        local p = char:FindFirstChild(name)
+        if p and not seen[p] then seen[p] = true out[#out + 1] = p end
     end
-    return char:FindFirstChild(CFG.TargetPart)
-        or char:FindFirstChild("HitboxHead")
-        or char:FindFirstChild("HitboxBody")
-        or char:FindFirstChild("Head")
-        or char:FindFirstChild("HumanoidRootPart")
+    if CFG.TargetPart == "Random" then
+        for _ = 1, 3 do add(AIM_PART_ORDER[math.random(#AIM_PART_ORDER)]) end
+    else
+        add(CFG.TargetPart)
+    end
+    for _, n in ipairs(AIM_PART_ORDER) do add(n) end
+    return out
+end
+
+local function getPart(char)
+    local parts = getParts(char)
+    return parts[1]
 end
 
 local visParams = RaycastParams.new()
@@ -172,20 +183,43 @@ local function aimStep()
     local t = currentTarget()
     if not t then return end
 
-    local pos = t.part.Position
+    -- pick the best aim part this frame: prefer the configured part,
+    -- fall back down the list if it's missing or (with VisibleCheck)
+    -- blocked by geometry
+    local char = charOf(t.player)
+    local part = nil
+    for _, p in ipairs(getParts(char)) do
+        if not CFG.VisibleCheck or hasLineOfSight(p, char) then
+            part = p
+            break
+        end
+    end
+    if not part then return end
+
+    local pos = part.Position
     -- lead the target using the aim part's own velocity (more accurate
     -- than root velocity for limbs/extremities)
-    if CFG.Prediction > 0 and t.part:IsA("BasePart") then
-        pos = pos + t.part.AssemblyLinearVelocity * CFG.Prediction
+    if CFG.Prediction > 0 and part:IsA("BasePart") then
+        pos = pos + part.AssemblyLinearVelocity * CFG.Prediction
     end
     pos = pos + CFG.AimOffset
     -- humanization: small random point inside the target part's bounds
     if CFG.Humanization > 0 then
-        local sz = t.part:IsA("BasePart") and t.part.Size or Vector3.new(1, 1, 1)
+        local sz = part:IsA("BasePart") and part.Size or Vector3.new(1, 1, 1)
         pos = pos + Vector3.new(
             (math.random() - 0.5) * sz.X,
             (math.random() - 0.5) * sz.Y,
             (math.random() - 0.5) * sz.Z) * CFG.Humanization
+    end
+
+    -- deadzone: once the aim point is on the crosshair, stop writing
+    -- the camera — kills micro-jitter and looks more human
+    local sp = camera:WorldToViewportPoint(pos)
+    if sp.Z > 0 then
+        local center = camera.ViewportSize / 2
+        if (Vector2.new(sp.X, sp.Y) - center).Magnitude <= CFG.Deadzone then
+            return
+        end
     end
 
     -- turn-speed cap: limit how far the view direction may rotate per
@@ -202,7 +236,13 @@ local function aimStep()
         aimDir = (curDir + (aimDir - curDir) * k).Unit
     end
     local aimCF = CFrame.lookAt(curPos, curPos + aimDir)
-    camera.CFrame = camera.CFrame:Lerp(aimCF, math.clamp(CFG.Smoothness, 0, 1))
+    -- distance-scaled smoothing: targets far from the crosshair get a
+    -- higher lerp factor (snap faster), close ones ease in gently
+    local sd = sp.Z > 0
+        and (Vector2.new(sp.X, sp.Y) - camera.ViewportSize / 2).Magnitude
+        or 0
+    local k = math.clamp(CFG.Smoothness * (1 + sd / 150), 0.05, 1)
+    camera.CFrame = camera.CFrame:Lerp(aimCF, k)
 end
 
 local bound = pcall(function()
