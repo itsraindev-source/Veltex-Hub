@@ -31,6 +31,8 @@ local CFG = {
     Humanization  = 0.35,   -- random spread as fraction of target part size (0 = off)
     AimOffset     = Vector3.new(0, 0, 0), -- manual aim offset (Y+ = higher)
     Deadzone      = 4,      -- px: stop adjusting once aim point is this close to center
+    SnapAim       = false,  -- true = no smoothing/turn cap (diagnostic: isolates miss cause)
+    DebugParts    = true,   -- print enemy character part list once per target
     AimButton     = Enum.UserInputType.MouseButton2, -- hold to aim (right click / ADS)
     TouchAim      = true,   -- mobile: aim while 2+ fingers touch the screen
 }
@@ -157,9 +159,26 @@ local function targetStillValid(t)
     return dist <= CFG.MaxDistance
 end
 
+local dumpedChars = {}
+local function dumpParts(char, plr)
+    if dumpedChars[char] then return end
+    dumpedChars[char] = true
+    local names = {}
+    for _, d in ipairs(char:GetChildren()) do
+        if d:IsA("BasePart") then
+            names[#names + 1] = d.Name
+        end
+    end
+    print(("[Voltex] parts on %s: %s"):format(
+        plr.Name, table.concat(names, ", ")))
+end
+
 local function currentTarget()
     if targetStillValid(lockedTarget) then return lockedTarget end
     lockedTarget = pickTarget()
+    if lockedTarget and CFG.DebugParts then
+        dumpParts(charOf(lockedTarget.player), lockedTarget.player)
+    end
     return lockedTarget
 end
 
@@ -230,7 +249,7 @@ local function aimStep()
     local dot = math.clamp(curDir:Dot(aimDir), -1, 1)
     local angle = math.acos(dot)
     local maxAngle = math.rad(CFG.TurnSpeed)
-    if angle > maxAngle and angle > 1e-4 then
+    if not CFG.SnapAim and angle > maxAngle and angle > 1e-4 then
         -- rotate curDir toward aimDir by at most maxAngle (slerp approx)
         local k = maxAngle / angle
         aimDir = (curDir + (aimDir - curDir) * k).Unit
@@ -241,7 +260,8 @@ local function aimStep()
     local sd = sp.Z > 0
         and (Vector2.new(sp.X, sp.Y) - camera.ViewportSize / 2).Magnitude
         or 0
-    local k = math.clamp(CFG.Smoothness * (1 + sd / 150), 0.05, 1)
+    local k = CFG.SnapAim and 1 or math.clamp(
+        CFG.Smoothness * (1 + sd / 150), 0.05, 1)
     camera.CFrame = camera.CFrame:Lerp(aimCF, k)
 end
 
