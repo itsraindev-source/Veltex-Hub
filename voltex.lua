@@ -25,7 +25,8 @@ local CFG = {
     VisibleCheck  = false,  -- true = skip targets behind walls
     Smoothness    = 0.15,   -- lerp factor per frame (lower = smoother/slower)
     Prediction    = 0.05,   -- seconds of target velocity lead
-    FireKey       = Enum.KeyCode.X, -- hold-to-aim (devices with keyboard)
+    AimButton     = Enum.UserInputType.MouseButton2, -- hold to aim (right click / ADS)
+    TouchAim      = true,   -- mobile: aim while 2+ fingers touch the screen
 }
 
 --==================== TARGETING ====================--
@@ -92,18 +93,22 @@ local function pickTarget()
 end
 
 --==================== AIMBOT ====================--
+-- Activation: hold AimButton (right click / ADS) — or, on touch devices
+-- with TouchAim, while 2+ fingers are on the screen (move + aim finger).
+local activeTouches = 0
+UserInputService.TouchStarted:Connect(function() activeTouches += 1 end)
+UserInputService.TouchEnded:Connect(function() activeTouches = math.max(0, activeTouches - 1) end)
+
 -- Runs at Camera+1 render priority so our CFrame write lands AFTER the
 -- game's camera script — otherwise the game overwrites us every frame
 -- and the aimbot appears to do nothing.
-local aimTargetPos = nil
-
 local function aimStep()
     if not (CFG.Enabled and camera) then return end
-    if UserInputService.KeyboardEnabled then
-        -- keyboard path: hold FireKey
-        if not UserInputService:IsKeyDown(CFG.FireKey) then return end
+    local aiming = UserInputService:IsMouseButtonPressed(CFG.AimButton)
+    if not aiming and CFG.TouchAim and activeTouches >= 2 then
+        aiming = true
     end
-    -- mobile / always-on path
+    if not aiming then return end
 
     local t = pickTarget()
     if not t then return end
