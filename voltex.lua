@@ -30,7 +30,6 @@ local CFG = {
     TouchAim      = true,   -- mobile: aim while 2+ fingers touch the screen
     Triggerbot    = true,   -- fire when crosshair ray hits an enemy
     TriggerDelay  = 0.08,   -- min seconds between trigger shots
-    ScopeFOV      = 55,     -- trigger only fires while camera FOV is below this (scoped/ADS)
 }
 
 --==================== TARGETING ====================--
@@ -212,10 +211,14 @@ RunService.Heartbeat:Connect(function()
             camera.CFrame.LookVector * 500, trigParams)
         print(("[Voltex] trig debug: FOV=%.1f hit=%s"):format(
             camera.FieldOfView,
-            h and h.Instance and (h.Instance.Name .. " <" .. h.Instance.ClassName .. ">") or "nil"))
+            h and h.Instance and h.Instance:GetFullName() or "nil"))
     end
-    -- only fire while scoped/ADS: Rivals zooms camera FOV when aiming down sights
-    if camera.FieldOfView > CFG.ScopeFOV then return end
+    -- Only fire while aiming (same input as aimbot: RMB held / ADS, or
+    -- 2-finger touch on mobile). Camera FOV varies per weapon/scope so
+    -- it can't be used as a reliable scope check.
+    local aiming = UserInputService:IsMouseButtonPressed(CFG.AimButton)
+        or (CFG.TouchAim and activeTouches >= 2)
+    if not aiming then return end
     if os.clock() - lastTrigger < CFG.TriggerDelay then return end
     trigParams.FilterDescendantsInstances = { charOf(LocalPlayer) }
     local hit = Workspace:Raycast(camera.CFrame.Position,
@@ -224,11 +227,24 @@ RunService.Heartbeat:Connect(function()
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer and not isTeammate(plr) and isAlive(plr) then
             local c = charOf(plr)
-            if c and hit.Instance:IsDescendantOf(c) then
+            if not c then continue end
+            -- direct hit on a character descendant (Head, arms, etc.)
+            if hit.Instance:IsDescendantOf(c) then
                 lastTrigger = os.clock()
                 print("[Voltex] trigger fired")
                 triggerFire()
                 return
+            end
+            -- Rivals hitboxes may live outside the character model; fall
+            -- back to a proximity check against the enemy's parts
+            for _, d in ipairs(c:GetDescendants()) do
+                if d:IsA("BasePart")
+                    and (d.Position - hit.Position).Magnitude <= 6 then
+                    lastTrigger = os.clock()
+                    print("[Voltex] trigger fired (proximity)")
+                    triggerFire()
+                    return
+                end
             end
         end
     end
